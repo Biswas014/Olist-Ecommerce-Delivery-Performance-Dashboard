@@ -3,7 +3,55 @@ select * from orders
 select * from customers
 select * from category_english
 
---creating view for order_items
+select table_catalog,
+       table_name,
+	   table_schema,
+	   table_type
+from information_schema.tables
+where table_schema = 'public'
+
+--checking everthing works before creating order items view
+drop view if exists tempo;
+create view tempo as(
+   select ot.order_id,
+		  ot.product_id,
+		  ot.seller_id,
+		  CAST(ot.shipping_limit_date AS DATE),
+		  CAST(o.order_delivered_carrier_date AS DATE),
+		  ot.price,
+		  ot.freight_value,
+		  s.seller_state,
+		  c.customer_state,
+		  case when s.seller_state != c.customer_state then 'Interstate'
+		     else 'Intrastate'
+			 end as state_match_type,
+		  case when o.order_delivered_carrier_date <= ot.shipping_limit_date then 'On_Time'
+		   when o.order_delivered_carrier_date > ot.shipping_limit_date then 'Late'
+		   else 'Not_Shipped'
+		  end as seller_shipping_status
+  from order_items ot
+  join orders o on o.order_id = ot.order_id
+  join sellers s on s.seller_id = ot.seller_id
+  join customers c on c.customer_id = o.customer_id
+  order by ot.shipping_limit_date
+);
+
+
+-------
+select * from tempo
+where state_match_type = 'Intrastate' and (seller_state != customer_state)
+
+select distinct seller_shipping_status
+from fact_order_items
+where order_delivered_carrier_date is null
+--not shipped 
+
+select count(*) from tempo where order_delivered_carrier_date is null
+
+-- drop view if exists tempo;
+
+
+-- creating order items view
 drop view if exists fact_order_items;
 create view fact_order_items as(
    select ot.order_id,
@@ -16,8 +64,9 @@ create view fact_order_items as(
 		  case when s.seller_state != c.customer_state then 'Interstate'
 		     else 'Intrastate'
 			 end as state_match_type,
-		  case when o.order_delivered_carrier_date > ot.shipping_limit_date then 'Late'
-		   else 'On Time'
+		  case when o.order_delivered_carrier_date <= ot.shipping_limit_date then 'On_Time'
+		   when o.order_delivered_carrier_date > ot.shipping_limit_date then 'Late'
+		   else 'Not_Shipped'
 		  end as seller_shipping_status
   from order_items ot
   join orders o on o.order_id = ot.order_id
@@ -26,8 +75,7 @@ create view fact_order_items as(
   order by ot.shipping_limit_date
 );
 
--- select * from fact_order_items;
-       
+
 --creating view for reviews
 drop view if exists dim_reviews;
 create view dim_reviews as(
@@ -36,7 +84,7 @@ create view dim_reviews as(
 		  review_score
   from reviews
 );
-
+select * from reviews
 -- select * from dim_reviews;
 
 --creating view for sellers
@@ -85,6 +133,12 @@ create view dim_products as(
   on p.product_category_name = ce.product_category_name
 );
 
+-- checking whether products having weight between 35 and 40kg exist
+select *
+from products
+where product_weight_g >= 35000  and product_weight_g < 40000
+-- no product has weight between this range
+
 -- select * from dim_products where product_category = 'Unknown';
 
 --creating view for transactions
@@ -130,7 +184,15 @@ create view transactions as(
 	) where dates_overlaping = 'possible' and null_possiblity = 'imagined' 
 	)
 
+-- select date_part('days',(order_delivered_customer_date - order_approved_at)) 
+-- from orders
 
+select * from orders
+where date_part('days',(order_delivered_customer_date - order_purchase_timestamp)) >30
+
+-- select count(*) from transactions   --98029
+-- select count(*) from orders    -- 99441
+select 98029 - 99441
 -- select * from transactions
 
 -- checking whether the above view is working or not
@@ -144,7 +206,15 @@ select order_id,
 		  order_estimated_delivery_date
 from transactions
 where order_delivered_carrier_date is null and order_status = 'delivered'
-
+------------------
+select * from
+transactions
+where order_approved_at > order_delivered_carrier_date or
+      order_approved_at > order_delivered_customer_date or
+      order_approved_at > order_estimated_delivery_date or
+      order_date > order_delivered_carrier_date or
+      order_delivered_carrier_date > order_delivered_customer_date
+	  
 -- select * from dim_calendar order by date desc
 
 ---------
@@ -245,4 +315,3 @@ where ot.order_id is not null and p.product_weight_g <= 0
 group by p.product_id,
        p.product_weight_g
 
-       
