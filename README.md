@@ -44,7 +44,7 @@ States with higher delay rates showed higher-than-average transit times, althoug
 
 Transit time increases in the first and fourth quarters relative to the rest of the year. Delay rate stays elevated above 11% in February, March and November, the same months with the highest transit time.
 
-## Business Implications
+## Business Recommendations
 
 •	Delay rate nearly doubles from its average in some months, so plan extra logistics capacity and seller reminders before those periods.
 
@@ -112,4 +112,4 @@ Although I converted the order purchase timestamp in the transactions table and 
 I handled the issue at the report level by filtering out the blank category from the relevant slicers.
 
 ## Live Report
-[Click and View](https://app.powerbi.com/reportEmbed?reportId=ea7792b3-23fa-4176-87ff-1e69f6bcb835&autoAuth=true&ctid=56c1d497-700b-49cf-8f8d-3dd6b20d522f)
+[Click and View](https://app.powerbi.com/view?r=eyJrIjoiZWMzN2Q0MDUtZDZkZC00NjZlLWIwZTAtMTg3MzA2ZDc4ZGVlIiwidCI6IjVjOTQ0NjRiLTNjYmItNDI1OC1iMTc5LTMxZTYyY2U2YTFlMCJ9)
