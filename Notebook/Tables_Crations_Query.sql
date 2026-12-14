@@ -1,4 +1,6 @@
 --creating the tables
+
+--1. customers
 DROP TABLE IF EXISTS customers;
 
 CREATE TABLE customers(
@@ -9,6 +11,7 @@ CREATE TABLE customers(
 	customer_state	VARCHAR(5)
 );
 ------------------------
+--2. orders
 DROP TABLE IF EXISTS orders;
 CREATE TABLE orders(
     order_id	VARCHAR(50),
@@ -21,6 +24,7 @@ CREATE TABLE orders(
 	order_estimated_delivery_date	TIMESTAMP
 );
 ------------------------
+--3. products
 DROP TABLE IF EXISTS products;
 CREATE TABLE products(
     product_id	VARCHAR(50),
@@ -34,6 +38,7 @@ CREATE TABLE products(
 	product_width_cm	SMALLINT
 );
 ------------------------
+--4. order_items
 DROP TABLE IF EXISTS order_items;
 CREATE TABLE order_items(
 	order_id	VARCHAR(50),
@@ -45,6 +50,7 @@ CREATE TABLE order_items(
 	freight_value	DECIMAL(6,2)
 );
 ------------------------
+--5. sellers
 DROP TABLE IF EXISTS sellers;
 CREATE TABLE sellers(
 	seller_id	VARCHAR(50),
@@ -52,28 +58,21 @@ CREATE TABLE sellers(
 	seller_city	VARCHAR(50),
 	seller_state	VARCHAR(5)
 );
+
 ------------------------
---creating a temporary table for storing reviews dataset temporarily
-create temporary table t(
- review_id	varchar(50),
-	order_id	varchar(50),
-	review_score	smallint,
-	review_comment_title	varchar(50),
-	review_comment_message	varchar(500),
-	review_creation_date	timestamp,
-	review_answer_timestamp	timestamp
-)
-------------------------
+--6. reviews
 DROP TABLE IF EXISTS reviews;
 CREATE TABLE reviews(
 	 review_id	varchar(50),
 	order_id	varchar(50),
 	review_score	smallint,
 	review_comment_title	varchar(50),
+	review_comment_message	varchar(500),
 	review_creation_date	timestamp,
 	review_answer_timestamp	timestamp
 );
 ------------------------
+--7. category_english
 DROP TABLE IF EXISTS category_english;
 CREATE TABLE category_english(
    product_category_name	varchar(50),
@@ -81,6 +80,7 @@ CREATE TABLE category_english(
 );
 ------------------------
 --inserting the records into the tables
+
 COPY products
 FROM 'E:\Projects\Portfolio_Projects\sql, power bi\Olist_Brazilian_Ecommerce\olist_products.csv'
 DELIMITER ','
@@ -123,15 +123,9 @@ CSV HEADER
 
 -- select * from category_english
 ------------------------
-copy t
+copy reviews
 from 'E:\Projects\Portfolio_Projects\sql, power bi\Olist_Brazilian_Ecommerce\olist_order_reviews.csv'
 delimiter ','
 csv header
-------------------------
-
---taking only the necessary columns from the reviews
-INSERT INTO reviews(review_id,order_id,review_score, review_comment_title, review_creation_date,review_answer_timestamp)
-select review_id,order_id,review_score, review_comment_title, review_creation_date,review_answer_timestamp
-from t
 
 -- select * from reviews

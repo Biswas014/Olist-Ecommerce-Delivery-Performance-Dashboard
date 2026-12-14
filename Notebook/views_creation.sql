@@ -1,91 +1,113 @@
-
-select * from orders
-select * from customers
-select * from category_english
-
-select table_catalog,
-       table_name,
-	   table_schema,
-	   table_type
-from information_schema.tables
-where table_schema = 'public'
-
---checking everthing works before creating order items view
-drop view if exists tempo;
-create view tempo as(
-   select ot.order_id,
-		  ot.product_id,
-		  ot.seller_id,
-		  CAST(ot.shipping_limit_date AS DATE),
-		  CAST(o.order_delivered_carrier_date AS DATE),
-		  ot.price,
-		  ot.freight_value,
+--creating a dummy view just for being confirmed
+drop view if exists dummy;
+create view dummy as(
+with items_dt as(
+	select order_id,
+	       product_id,
+		   seller_id,
+		   shipping_limit_date :: date,
+		   price,
+		   freight_value
+	from order_items 
+)   select id.order_id,
+		  id.product_id,
+		  id.seller_id,
+		  id.shipping_limit_date ,
+		  t.order_delivered_carrier_date,
+		  id.price,
+		  id.freight_value,
 		  s.seller_state,
 		  c.customer_state,
-		  case when s.seller_state != c.customer_state then 'Interstate'
-		     else 'Intrastate'
-			 end as state_match_type,
-		  case when o.order_delivered_carrier_date <= ot.shipping_limit_date then 'On_Time'
-		   when o.order_delivered_carrier_date > ot.shipping_limit_date then 'Late'
-		   else 'Not_Shipped'
+		  case when c.customer_state is null or s.seller_state is null then null
+		  when s.seller_state = c.customer_state then 'Intrastate'
+		 else 'Interstate'
+		 end as state_match_type,
+		  case when t.order_delivered_carrier_date is null then 'Not_Shipped'
+		   when t.order_delivered_carrier_date > id.shipping_limit_date then 'Late'
+		   else 'On_Time'
 		  end as seller_shipping_status
-  from order_items ot
-  join orders o on o.order_id = ot.order_id
-  join sellers s on s.seller_id = ot.seller_id
-  join customers c on c.customer_id = o.customer_id
-  order by ot.shipping_limit_date
-);
+  from items_dt id
+  inner join transactions t on t.order_id = id.order_id
+  left join sellers s on s.seller_id = id.seller_id
+  left join customers c on c.customer_id = t.customer_id
+)  
 
+--Checking whether everything is working or not
+select count(distinct order_id)
+from fact
+where order_id not in(select distinct order_id 
+from transactions)
+----
+--select count(*) from dummy  --111792
 
+select distinct seller_shipping_status from dummy
+where order_delivered_carrier_date <= shipping_limit_date
+
+--
+select distinct seller_shipping_status from dummy
+where order_delivered_carrier_date > shipping_limit_date
 -------
-select * from tempo
+
+select * from dummy
 where state_match_type = 'Intrastate' and (seller_state != customer_state)
 
 select distinct seller_shipping_status
-from fact_order_items
+from dummy
 where order_delivered_carrier_date is null
---not shipped 
 
-select count(*) from tempo where order_delivered_carrier_date is null
+-- drop view dummy;
+------------
 
--- drop view if exists tempo;
-
-
--- creating order items view
+-- creating order items view (keeping required columns)
 drop view if exists fact_order_items;
 create view fact_order_items as(
-   select ot.order_id,
-		  ot.product_id,
-		  ot.seller_id,
-		  CAST(ot.shipping_limit_date AS DATE),
-		  CAST(o.order_delivered_carrier_date AS DATE),
-		  ot.price,
-		  ot.freight_value,
-		  case when s.seller_state != c.customer_state then 'Interstate'
-		     else 'Intrastate'
-			 end as state_match_type,
-		  case when o.order_delivered_carrier_date <= ot.shipping_limit_date then 'On_Time'
-		   when o.order_delivered_carrier_date > ot.shipping_limit_date then 'Late'
-		   else 'Not_Shipped'
-		  end as seller_shipping_status
-  from order_items ot
-  join orders o on o.order_id = ot.order_id
-  join sellers s on s.seller_id = ot.seller_id
-  join customers c on c.customer_id = o.customer_id
-  order by ot.shipping_limit_date
+   with items_dt as(
+	select order_id,
+	       product_id,
+		   seller_id,
+		   shipping_limit_date :: date,
+		   price,
+		   freight_value
+	from order_items 
+)   select id.order_id,
+		  id.product_id,
+		  id.seller_id,
+		  id.shipping_limit_date ,
+		  t.order_delivered_carrier_date,
+		  id.price,
+		  id.freight_value,
+		  case when c.customer_state is null or s.seller_state is null then null
+		  when s.seller_state = c.customer_state then 'Intrastate'
+		 else 'Interstate'
+		 end as state_match_type,
+		  case when t.order_delivered_carrier_date is null then 'Not_Shipped'
+		   when t.order_delivered_carrier_date > id.shipping_limit_date then 'Late'
+		   else 'On_Time'
+		  end as seller_shipping_status,
+		  (t.order_delivered_carrier_date - id.shipping_limit_date) as dispatch_gap
+  from items_dt id
+  inner join transactions t on t.order_id = id.order_id
+  left join sellers s on s.seller_id = id.seller_id
+  left join customers c on c.customer_id = t.customer_id
 );
 
+-- select * from fact_order_items
 
---creating view for reviews
-drop view if exists dim_reviews;
-create view dim_reviews as(
-   select review_id,
-		  order_id,
-		  review_score
-  from reviews
-);
-select * from reviews
--- select * from dim_reviews;
+--checking distinct orders before creating view for reviews
+select count(distinct order_id)
+from review
+where order_id not in(select distinct order_id 
+from transactions)
+
+select count(order_id) from (
+select r.review_id,
+      r.order_id,
+	  r.review_score
+from transactions t	
+inner join reviews r
+on r.order_id = t.order_id
+)
+
 
 --creating view for sellers
 drop view if exists dim_sellers;
@@ -108,6 +130,22 @@ create view dim_customers as(
 );
 
 -- select * from dim_customers;
+
+--checking the product weights before creating it's range
+--smallest 5 weights
+select distinct product_weight_g
+from products 
+where product_weight_g !=0
+order by product_weight_g asc
+limit 5;
+
+--highest 5 weights
+select distinct product_weight_g
+from products 
+where product_weight_g !=0      
+order by product_weight_g desc
+limit 5;
+-------------
 
 --creating view for products
 drop view if exists dim_products;
@@ -135,183 +173,107 @@ create view dim_products as(
 
 -- checking whether products having weight between 35 and 40kg exist
 select *
-from products
+from dim_products
 where product_weight_g >= 35000  and product_weight_g < 40000
 -- no product has weight between this range
 
--- select * from dim_products where product_category = 'Unknown';
+-- select count(*) from dim_products where product_category = 'Unknown';
 
 --creating view for transactions
 drop view if exists transactions;
 create view transactions as(
-   select order_id,
-          customer_id,
-		  order_status,
-		  order_date ,
-		  order_approved_at,
-		  order_delivered_carrier_date,
-		  order_delivered_customer_date,
-		  order_estimated_delivery_date,
-		  (order_delivered_customer_date - order_date) as lead_time,
-		  (order_delivered_carrier_date - order_approved_at) as dispatch_time,
-		  (order_delivered_customer_date - order_delivered_carrier_date) as transit_time,
-		  case when (order_delivered_customer_date - order_estimated_delivery_date) <=0
-			   then 'On_Time'
-			   when order_delivered_customer_date is null then 'Not_Delivered'
-			   else 'Delayed'
-		  end as Delivery_status
-  from (
-    select order_id,
-          customer_id,
-		  order_status,
-		  CAST(order_purchase_timestamp AS DATE) AS order_date,
-		  CAST(order_approved_at AS DATE),
-		  CAST(order_delivered_carrier_date AS DATE),
-		  CAST(order_delivered_customer_date AS DATE),
-		  CAST(order_estimated_delivery_date AS DATE),
-       case when order_approved_at > order_delivered_carrier_date or
+with segementing_nulls as(
+  select *, 
+   case when order_status != 'delivered' then 1
+    when order_status = 'delivered' and (order_approved_at is not null 
+	 and order_delivered_customer_date is not null and order_delivered_carrier_date is not null)then 2
+    when order_status = 'delivered' and (order_approved_at is null 
+	 or order_delivered_customer_date is null or order_delivered_carrier_date is null )then 3
+    else 4
+    end as null_seg
+  from orders
+), nulls_clear as
+ ( 
+  select order_id,
+        customer_id,
+		order_status,
+     cast(order_purchase_timestamp as date) as order_date,
+		cast(order_approved_at as date),
+		cast(order_delivered_carrier_date as date),
+		cast(order_delivered_customer_date as date),
+		cast(order_estimated_delivery_date as date) 
+  from segementing_nulls
+  where null_seg in(1,2)
+), consistencies as(
+select *,
+case when (order_approved_at > order_delivered_carrier_date or
 	    order_approved_at > order_delivered_customer_date or
 		order_approved_at > order_estimated_delivery_date or
 		order_delivered_carrier_date > order_delivered_customer_date or
-		order_purchase_timestamp > order_delivered_carrier_date then 'not_possible'
-		else 'possible'
-		end as dates_overlaping,
-       case when (order_approved_at is null or order_delivered_customer_date is null or
-	     order_delivered_carrier_date is null) and order_status = 'delivered' then 'unimagined'
-		else 'imagined'
-	   end as null_possiblity
-   from orders
-	) where dates_overlaping = 'possible' and null_possiblity = 'imagined' 
-	)
+		order_date > order_delivered_carrier_date) then 'impossible'
+	else 'possible'
+	end as date_seg
+from nulls_clear
+)select order_id,
+        customer_id,
+		order_status,
+       order_date,
+		order_approved_at,
+		order_delivered_carrier_date,
+		order_delivered_customer_date,
+		order_estimated_delivery_date,
+         (order_delivered_customer_date - order_estimated_delivery_date) as delivery_gap,
+         case when order_delivered_customer_date is null or (
+		  order_delivered_customer_date is not null and order_status = 'canceled') then 'Not_Delivered'
+		  when order_delivered_customer_date <= order_estimated_delivery_date then 'On_Time'
+		  when order_delivered_customer_date > order_estimated_delivery_date then 'Late'
+		  end as Delivery_Status
+ from consistencies
+where date_seg = 'possible'
+)
 
--- select date_part('days',(order_delivered_customer_date - order_approved_at)) 
--- from orders
-
-select * from orders
-where date_part('days',(order_delivered_customer_date - order_purchase_timestamp)) >30
-
--- select count(*) from transactions   --98029
+-- select count(*) from transactions   98711
 -- select count(*) from orders    -- 99441
-select 98029 - 99441
--- select * from transactions
 
 -- checking whether the above view is working or not
-select order_id,
-          customer_id,
-		  order_status,
-		  order_purchase_timestamp,
-		  order_approved_at,
-		  order_delivered_carrier_date,
-		  order_delivered_customer_date,
-		  order_estimated_delivery_date
-from transactions
-where order_delivered_carrier_date is null and order_status = 'delivered'
-------------------
-select * from
-transactions
-where order_approved_at > order_delivered_carrier_date or
-      order_approved_at > order_delivered_customer_date or
-      order_approved_at > order_estimated_delivery_date or
-      order_date > order_delivered_carrier_date or
-      order_delivered_carrier_date > order_delivered_customer_date
-	  
--- select * from dim_calendar order by date desc
-
----------
---extra stuff to ensure everything before creating the above  views
-
---select count( order_status) from orders where order_status = 'canceled'  
---625
-
--- selecting an approach for getting the exact gap in days between two dates
-/*
-select order_id,
-       order_purchase_timestamp,
-       order_delivered_customer_date,
-	   date_part('days',order_delivered_customer_date - order_purchase_timestamp) as lead_time,
-	   date_part('days',age(order_delivered_customer_date, order_purchase_timestamp)) as lead_time2
-from orders
-group by order_id, order_purchase_timestamp,
-        order_delivered_customer_date
-having date_part('days',order_delivered_customer_date - order_purchase_timestamp) !=date_part('days',age(order_delivered_customer_date, order_purchase_timestamp))
-*/
-
--- select * from fact_order_items;
-
---checking does the dataset have orders where estimated shipping time are less than the actual carrier date
-select o.order_id,
-       cast(o.order_delivered_carrier_date as date),
-	   cast(ot.shipping_limit_date as date),
-	   (cast(o.order_delivered_carrier_date as date) - cast(ot.shipping_limit_date as date)) as days_gap
-from order_items ot
-left join orders o
-on o.order_id = ot.order_id
-where cast(o.order_delivered_carrier_date as date) > cast(ot.shipping_limit_date as date)
--------------------
-
+-- 1.whether the date inconsistencies still present or not
 select count(*)
- from orders
-  where order_approved_at > order_delivered_carrier_date
-  
+from transactions
+where  order_approved_at > order_delivered_carrier_date or
+	    order_approved_at > order_delivered_customer_date or
+		order_approved_at > order_estimated_delivery_date or
+		order_delivered_carrier_date > order_delivered_customer_date or
+		order_date > order_delivered_carrier_date 
+
+--2.checking whether date columns still contain nulls 
+select count(*)
+from transactions
+where((order_approved_at is null or
+	     order_delivered_carrier_date is null or order_delivered_customer_date is null ) and order_status = 'delivered')
+
+------------
+--3.whether delivery status filled correctly
+--(a). not delivered
+select distinct delivery_status from transactions
+where (order_status = 'canceled' and order_delivered_customer_date is not null)
+
+select distinct delivery_status from transactions
+where order_delivered_customer_date is null
+
+--(b). late
+select distinct delivery_status from transactions
+where (order_delivered_customer_date > order_estimated_delivery_date) and order_status = 'delivered'
+
+--(c). on time
+select distinct delivery_status from transactions
+where (order_delivered_customer_date <= order_estimated_delivery_date) and order_status = 'delivered'
 ---------
-select order_item_id,
-       count(distinct order_id)
-from order_items
-group by order_item_id
-order by order_item_id asc
+--4. distinct delivery and order status
+select distinct order_status
+from transactions
 
-select order_id,
-       count(order_item_id) as items,
-	   max(order_item_id) as highest_no_items,
-	   count(product_id) as no_products
-from order_items
-group by order_id
-having max(order_item_id) != count(product_id)  and count(product_id) != count(order_item_id)
-order by order_id asc
-/* these all three metrics gave same numbers 
-which means order item id was chronologically increased as the an another product got added in that order */
-------
+select distinct delivery_status
+from transactions
+--------------
 
-select customer_id,
-       count(customer_unique_id) as no_of_unqiue_customers
-from customers
-group by customer_id
-having count(customer_unique_id) >1
---no records. that means customer_id and it's unique id are not smiliar but unique for each one
---------
-select min(product_weight_g) as lowest_weight,
-      max(product_weight_g) as highest_weight
-from products
-where product_weight_g !=0
-
-select distinct product_weight_g
-from products 
-where product_weight_g !=0
-order by product_weight_g asc
-limit 3;
-
-select distinct product_weight_g
-from products 
-where product_weight_g !=0      -- zero and nulls are being removed 
-order by product_weight_g desc
-
-select distinct product_weight_g
-from products 
-order by product_weight_g desc 
-
-select min(order_purchase_timestamp), max(order_purchase_timestamp) from orders
-
-select * 
-from order_items
-where freight_value = 0
-
-select p.product_id,
-       p.product_weight_g,
-	   count(ot.order_id) as no_of_orders
-from products p
-left join order_items ot
-on ot.product_id = p.product_id
-where ot.order_id is not null and p.product_weight_g <= 0
-group by p.product_id,
-       p.product_weight_g
-
+select current_database()
