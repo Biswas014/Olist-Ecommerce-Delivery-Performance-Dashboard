@@ -105,7 +105,7 @@ https://github.com/Biswas014/Olist-Ecommerce-Delivery-Performance-Dashboard/blob
 
 **Semantic Model**: Designed with 5-dimension tables (products, reviews, customers, sellers, and calendar) and 2 fact tables (orders and order items), connected through one-to-one and one-to-many relationships.
 
-![Dashboard Preview](https://github.com/Biswas014/Olist-Ecommerce-Delivery-Performance-Dashboard/blob/main/Snapshots/Shipping%20Time%20Analysis.JPG)
+![Dashboard Preview](https://github.com/Biswas014/Olist-Ecommerce-Delivery-Performance-Dashboard/blob/main/Snapshots/Semantic%20Model.JPG)
 
 
 ## Problems Encountered & Approaches
